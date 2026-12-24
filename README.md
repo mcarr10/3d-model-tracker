@@ -1,2 +1,2 @@
 # 3d-model-tracker
-Python application to view and track 3d model files
+This is a Python application to view and track 3mf and stl model files for 3D printing.

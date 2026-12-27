@@ -2,6 +2,7 @@
 Install: py -m pip install -r requirements.txt
 Run: py main.py
 """
+import csv
 import html
 import io
 import os
@@ -19,7 +20,7 @@ from tkinter import ttk, filedialog, messagebox, simpledialog
 from PIL import Image, ImageDraw, ImageTk
 
 SIZE = (180, 150)
-VERSION = '1.1.0'
+VERSION = '1.2.0'
 PREFERRED = [
     'Metadata/plate_1.png',
     'Metadata/thumbnail.png',
@@ -37,6 +38,8 @@ def printable_record_html(record):
     )
     detail_fields = (
         ('Date printed', 'date_printed'),
+        ('Model author', 'model_author'),
+        ('Model file name', 'model_file_name'),
         ('Model source', 'model_source'),
         ('Printer', 'printer'),
         ('Filament type', 'filament_type'),
@@ -79,6 +82,7 @@ h1 {{ font-size: 17pt; line-height: 1.1; margin: 0.08in 0 0.14in;
           font-weight: bold; padding: 2pt 5pt; }}
 .success {{ background: #dcfce7; color: #166534; }}
 .failure {{ background: #fee2e2; color: #991b1b; }}
+.record-card {{ border: 1px solid #52627a; padding: 0.12in; }}
 .details {{ display: grid; grid-template-columns: 1fr 1fr; gap: 0.12in 0.15in; }}
 .field {{ min-width: 0; overflow-wrap: anywhere; }}
 .label {{ color: #52627a; display: block; font-size: 7pt; font-weight: bold;
@@ -96,6 +100,7 @@ h1 {{ font-size: 17pt; line-height: 1.1; margin: 0.08in 0 0.14in;
 </style>
 </head>
 <body>
+<main class="record-card">
 <div class="eyebrow">3D print record</div>
 <h1>{model_name}</h1>
 <div class="details">
@@ -105,6 +110,7 @@ h1 {{ font-size: 17pt; line-height: 1.1; margin: 0.08in 0 0.14in;
 <span class="label">Notes</span>
 <span class="value">{notes}</span>
 </section>
+</main>
 <button class="print-hint" onclick="window.print()">Print this quarter-sheet record</button>
 <script>window.addEventListener('load', () => window.print());</script>
 </body>
@@ -277,6 +283,8 @@ class Gallery(tk.Tk):
                 CREATE TABLE IF NOT EXISTS print_records (
                     id INTEGER PRIMARY KEY,
                     model_name TEXT NOT NULL,
+                    model_author TEXT NOT NULL DEFAULT '',
+                    model_file_name TEXT NOT NULL DEFAULT '',
                     model_source TEXT NOT NULL DEFAULT '',
                     date_printed TEXT NOT NULL,
                     printer TEXT NOT NULL DEFAULT '',
@@ -291,6 +299,18 @@ class Gallery(tk.Tk):
                 )
                 '''
             )
+            print_columns = {
+                column[1]
+                for column in self.database.execute(
+                    'PRAGMA table_info(print_records)'
+                )
+            }
+            for column in ('model_author', 'model_file_name'):
+                if column not in print_columns:
+                    self.database.execute(
+                        f"ALTER TABLE print_records "
+                        f"ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
+                    )
             self.database.commit()
         except sqlite3.Error as exc:
             messagebox.showerror('Database error', f'Could not initialize preferences: {exc}')
@@ -462,11 +482,23 @@ class Gallery(tk.Tk):
             text='Delete selected',
             command=self.delete_print_record,
         ).pack(side='left', padx=(6, 0))
+        ttk.Button(
+            controls,
+            text='Export all to CSV...',
+            command=self.export_print_records,
+        ).pack(side='left', padx=(6, 0))
+        ttk.Button(
+            controls,
+            text='Back up database...',
+            command=self.backup_database,
+        ).pack(side='left', padx=(6, 0))
 
         table_frame = ttk.Frame(self.prints_tab, padding=(10, 0, 10, 10))
         table_frame.pack(fill='both', expand=True)
         columns = (
             ('model_name', 'Model name', 180),
+            ('model_author', 'Model author', 140),
+            ('model_file_name', 'Model file name', 180),
             ('model_source', 'Model source', 150),
             ('date_printed', 'Date printed', 105),
             ('printer', 'Printer', 130),
@@ -515,7 +547,8 @@ class Gallery(tk.Tk):
         try:
             records = self.database.execute(
                 '''
-                SELECT id, model_name, model_source, date_printed, printer,
+                SELECT id, model_name, model_author, model_file_name,
+                       model_source, date_printed, printer,
                        filament_type, filament_brand, colors, print_time,
                        quantity, result, printed_for, notes
                 FROM print_records
@@ -535,6 +568,96 @@ class Gallery(tk.Tk):
         for record in records:
             record_id, *values = record
             self.print_tree.insert('', 'end', iid=str(record_id), values=values)
+
+    def export_print_records(self):
+        destination = filedialog.asksaveasfilename(
+            parent=self,
+            title='Export print records',
+            defaultextension='.csv',
+            filetypes=(('CSV files', '*.csv'), ('All files', '*.*')),
+            initialfile='print-records.csv',
+        )
+        if not destination:
+            return
+        fields = (
+            'model_name',
+            'model_author',
+            'model_file_name',
+            'model_source',
+            'date_printed',
+            'printer',
+            'filament_type',
+            'filament_brand',
+            'colors',
+            'print_time',
+            'quantity',
+            'result',
+            'printed_for',
+            'notes',
+        )
+        try:
+            records = self.database.execute(
+                f"SELECT {', '.join(fields)} FROM print_records "
+                'ORDER BY date_printed DESC, id DESC'
+            ).fetchall()
+            with open(destination, 'w', encoding='utf-8-sig', newline='') as csv_file:
+                writer = csv.writer(csv_file)
+                writer.writerow(fields)
+                writer.writerows(records)
+        except (OSError, sqlite3.Error) as exc:
+            messagebox.showerror(
+                'CSV export error',
+                f'Could not export print records: {exc}',
+                parent=self,
+            )
+            return
+        messagebox.showinfo(
+            'CSV export complete',
+            f'Exported {len(records)} print records to:\n{destination}',
+            parent=self,
+        )
+
+    def backup_database(self):
+        destination = filedialog.asksaveasfilename(
+            parent=self,
+            title='Back up database',
+            defaultextension='.sqlite3',
+            filetypes=(
+                ('SQLite database files', '*.sqlite3'),
+                ('All files', '*.*'),
+            ),
+            initialfile='preferences-backup.sqlite3',
+        )
+        if not destination:
+            return
+        destination_path = Path(destination).expanduser()
+        if destination_path.resolve() == self.database_path.resolve():
+            messagebox.showerror(
+                'Database backup error',
+                'Choose a location different from the active database.',
+                parent=self,
+            )
+            return
+        backup = None
+        try:
+            self.database.commit()
+            backup = sqlite3.connect(str(destination_path))
+            self.database.backup(backup)
+            backup.close()
+        except (OSError, sqlite3.Error) as exc:
+            if backup is not None:
+                backup.close()
+            messagebox.showerror(
+                'Database backup error',
+                f'Could not back up the database: {exc}',
+                parent=self,
+            )
+            return
+        messagebox.showinfo(
+            'Database backup complete',
+            f'Database backup saved to:\n{destination_path}',
+            parent=self,
+        )
 
     def add_print_record(self):
         self.open_print_dialog()
@@ -562,6 +685,8 @@ class Gallery(tk.Tk):
         record_id = int(selected[0])
         fields = (
             'model_name',
+            'model_author',
+            'model_file_name',
             'model_source',
             'date_printed',
             'printer',
@@ -577,7 +702,8 @@ class Gallery(tk.Tk):
         try:
             row = self.database.execute(
                 '''
-                SELECT model_name, model_source, date_printed, printer,
+                SELECT model_name, model_author, model_file_name,
+                       model_source, date_printed, printer,
                        filament_type, filament_brand, colors, print_time,
                        quantity, result, printed_for, notes
                 FROM print_records
@@ -663,6 +789,8 @@ class Gallery(tk.Tk):
     def open_print_dialog(self, record_id=None):
         values = {
             'model_name': '',
+            'model_author': '',
+            'model_file_name': '',
             'model_source': '',
             'date_printed': datetime.now().date().isoformat(),
             'printer': '',
@@ -679,7 +807,8 @@ class Gallery(tk.Tk):
             try:
                 record = self.database.execute(
                     '''
-                    SELECT model_name, model_source, date_printed, printer,
+                    SELECT model_name, model_author, model_file_name,
+                           model_source, date_printed, printer,
                            filament_type, filament_brand, colors, print_time,
                            quantity, result, printed_for, notes
                     FROM print_records
@@ -715,6 +844,8 @@ class Gallery(tk.Tk):
 
         fields = (
             ('model_name', 'Model name'),
+            ('model_author', 'Model author'),
+            ('model_file_name', 'Model file name'),
             ('model_source', 'Model source'),
             ('date_printed', 'Date printed (YYYY-MM-DD)'),
             ('printer', 'Printer'),
@@ -851,6 +982,8 @@ class Gallery(tk.Tk):
     def save_print_record(self, record, record_id=None):
         values = (
             record['model_name'],
+            record['model_author'],
+            record['model_file_name'],
             record['model_source'],
             record['date_printed'],
             record['printer'],
@@ -868,11 +1001,12 @@ class Gallery(tk.Tk):
                 self.database.execute(
                     '''
                     INSERT INTO print_records (
-                        model_name, model_source, date_printed, printer,
+                        model_name, model_author, model_file_name, model_source,
+                        date_printed, printer,
                         filament_type, filament_brand, colors, print_time,
                         quantity, result, printed_for, notes
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ''',
                     values,
                 )
@@ -880,10 +1014,11 @@ class Gallery(tk.Tk):
                 self.database.execute(
                     '''
                     UPDATE print_records
-                    SET model_name = ?, model_source = ?, date_printed = ?,
-                        printer = ?, filament_type = ?, filament_brand = ?,
-                        colors = ?, print_time = ?, quantity = ?, result = ?,
-                        printed_for = ?, notes = ?
+                    SET model_name = ?, model_author = ?, model_file_name = ?,
+                        model_source = ?, date_printed = ?, printer = ?,
+                        filament_type = ?, filament_brand = ?, colors = ?,
+                        print_time = ?, quantity = ?, result = ?, printed_for = ?,
+                        notes = ?
                     WHERE id = ?
                     ''',
                     (*values, record_id),

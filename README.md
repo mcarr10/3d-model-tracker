@@ -1,6 +1,6 @@
 # 3d-model-tracker
 
-**Version:** 1.1.0
+**Version:** 1.2.0
 
 A Python gallery application for browsing 3MF and STL 3D model files on Windows.
 
@@ -32,9 +32,9 @@ The application remembers the most recently scanned folder and restores it the n
 
 ## Print tracking
 
-Open the **Print Tracker** tab to add, edit, and delete print records separately from the model viewer. Records include the model name and source, printed date, printer, filament type and brand, colors, print time, quantity, success or failure, who it was printed for, and notes. Enter dates as `YYYY-MM-DD`; the date defaults to today and quantity defaults to one.
+Open the **Print Tracker** tab to add, edit, and delete print records separately from the model viewer. Records include the model name, model author, model file name and source, printed date, printer, filament type and brand, colors, print time, quantity, success or failure, who it was printed for, and notes. Enter dates as `YYYY-MM-DD`; the date defaults to today and quantity defaults to one.
 
-Select a record and choose **Print quarter sheet** to open a browser print dialog formatted for a US quarter-letter page (4.25 x 5.5 inches).
+Select a record and choose **Print quarter sheet** to open a browser print dialog formatted for a US quarter-letter page (4.25 x 5.5 inches) with a border around the print details. Use **Export all to CSV...** to save every print record to a chosen location, or **Back up database...** to create a SQLite backup at a chosen location.
 
 Print records are saved in the same local SQLite database as model preferences.
 

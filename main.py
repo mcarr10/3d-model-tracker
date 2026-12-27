@@ -8,6 +8,7 @@ import io
 import os
 import queue
 import sqlite3
+import sys
 import tempfile
 import threading
 import webbrowser
@@ -196,6 +197,22 @@ class Gallery(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title(f'3D Model Tracker v{VERSION}')
+        icon_directory = Path(
+            getattr(sys, '_MEIPASS', Path(__file__).resolve().parent)
+        )
+        icon_path = icon_directory / 'app.ico'
+        try:
+            with Image.open(icon_path) as icon:
+                self._window_icon = ImageTk.PhotoImage(icon.convert('RGBA'))
+            self.iconphoto(True, self._window_icon)
+        except (OSError, tk.TclError) as exc:
+            messagebox.showwarning(
+                'Window icon unavailable',
+                f'Could not load the window icon from "{icon_path}": {exc}\n'
+                'The application will continue without a custom window icon. '
+                'Build with main.spec or include app.ico as PyInstaller data.',
+                parent=self,
+            )
         width, height = 1020, 720
         x = (self.winfo_screenwidth() - width) // 2
         y = (self.winfo_screenheight() - height) // 2

@@ -18,6 +18,8 @@ Install the dependencies from `requirements.txt`:
 py -m pip install -r requirements.txt
 ```
 
+To build the Windows executable with PyInstaller, run `pyinstaller --clean main.spec` from the project folder. The spec includes `app.ico` as a bundled data file for the application window icon.
+
 ## Run
 
 ```powershell
